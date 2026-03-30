@@ -1,0 +1,32 @@
+{
+  "df -h": {
+    "output": "Filesystem      Size  Used Avail Use% Mounted on\nudev            3.9G     0  3.9G   0% /dev\ntmpfs           798M  1.6M  796M   1% /run\n/dev/sda1        98G   42G   51G  46% /\ntmpfs           3.9G  128M  3.8G   4% /dev/shm\ntmpfs           5.0M  4.0K  5.0M   1% /run/lock\n/dev/sda2       458G  289G  146G  67% /home\ntmpfs           798M   72K  798M   1% /run/user/1000",
+    "explanation": "**df -h** displays disk space usage for all mounted filesystems in human-readable format.\n\n**Key columns:**\n- **Filesystem** — the device or virtual FS name\n- **Size / Used / Avail** — total, consumed, and free space\n- **Use%** — percentage of the partition currently in use\n- **Mounted on** — the directory where the FS is accessible\n\n**SDET insight:** Monitor Use% closely — tests that generate large artifacts (logs, screenshots, videos) can quietly fill /tmp or /home and cause flaky CI failures.",
+    "category": "disk"
+  },
+  "du -sh *": {
+    "output": "4.0K\tDocuments\n1.2G\tDownloads\n156M\tprojects\n28K\t.bashrc\n512M\tnode_modules\n84M\t.cache\n2.1G\tlogs\n340M\tbackups",
+    "explanation": "**du -sh *** reports the summarized size of each item in the current directory.\n\n**Flags:**\n- **-s** — summary (don't recurse into subdirectories)\n- **-h** — human-readable (KB, MB, GB)\n\n**SDET insight:** Run this before/after test suites to track disk-space growth. A bloating `logs/` or `node_modules/` directory is a common root cause of 'no space left on device' errors in CI pipelines.",
+    "category": "disk"
+  },
+  "df -i": {
+    "output": "Filesystem       Inodes   IUsed    IFree IUse% Mounted on\nudev            1006082     476  1005606    1% /dev\ntmpfs           1019862     924  1018938    1% /run\n/dev/sda1       6553600  487231  6066369    8% /\ntmpfs           1019862      47  1019815    1% /dev/shm\ntmpfs           1019862       4  1019858    1% /run/lock\n/dev/sda2      30531584 1284023 29247561    5% /home\ntmpfs           1019862      98  1019764    1% /run/user/1000",
+    "explanation": "**df -i** shows inode usage instead of block/byte usage.\n\n**What are inodes?** Each file or directory on an ext-family filesystem consumes one inode. You can run out of inodes *even when free disk space remains* — every tiny temp file your tests create counts.\n\n**Key columns:**\n- **Inodes** — total inodes allocated for the partition\n- **IUsed / IFree** — consumed vs. remaining inodes\n- **IUse%** — inode utilization percentage\n\n**SDET insight:** Automated test frameworks that create thousands of small temp/lock files (e.g., Selenium session files) can exhaust inodes. If `IUse%` nears 100%, file creation will fail even with plenty of disk space.",
+    "category": "inode"
+  },
+  "strace -e trace=file ls": {
+    "output": "execve(\"/usr/bin/ls\", [\"ls\"], 0x7ffd4a2e3b10 /* 58 vars */) = 0\naccess(\"/etc/ld.so.preload\", R_OK)      = -1 ENOENT (No such file or directory)\nopenat(AT_FDCWD, \"/etc/ld.so.cache\", O_RDONLY|O_CLOEXEC) = 3\nopenat(AT_FDCWD, \"/lib/x86_64-linux-gnu/libselinux.so.1\", O_RDONLY|O_CLOEXEC) = 3\nopenat(AT_FDCWD, \"/lib/x86_64-linux-gnu/libc.so.6\", O_RDONLY|O_CLOEXEC) = 3\nopenat(AT_FDCWD, \"/lib/x86_64-linux-gnu/libpcre2-8.so.0\", O_RDONLY|O_CLOEXEC) = 3\nopenat(AT_FDCWD, \"/lib/x86_64-linux-gnu/libpthread.so.0\", O_RDONLY|O_CLOEXEC) = 3\nstatfs(\"/sys/fs/selinux\", 0x7ffc2a1e38a0) = -1 ENOENT (No such file or directory)\nstatfs(\"/selinux\", 0x7ffc2a1e38a0)      = -1 ENOENT (No such file or directory)\nopenat(AT_FDCWD, \".\", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 3\nDocuments  Downloads  projects  logs  backups\n+++ exited with 0 +++",
+    "explanation": "**strace -e trace=file ls** traces only file-related system calls made by `ls`.\n\n**Syscalls observed:**\n- **execve** — replaces the current process image with `/usr/bin/ls`\n- **access** — checks if a file exists / is readable\n- **openat** — opens shared libraries the dynamic linker loads\n- **statfs** — queries filesystem status (SELinux checks here)\n\n**SDET insight:** `strace` is invaluable for debugging permission errors, missing config files, or understanding which files a test binary actually touches at runtime. Filter with `-e trace=file` to cut through noise.",
+    "category": "trace"
+  },
+  "mount | grep ext4": {
+    "output": "/dev/sda1 on / type ext4 (rw,relatime,errors=remount-ro)\n/dev/sda2 on /home type ext4 (rw,relatime)",
+    "explanation": "**mount | grep ext4** lists currently mounted ext4 filesystems.\n\n**Output breakdown:**\n- **Device → Mount point → Type → Options**\n- `rw` — mounted read-write\n- `relatime` — access-time updates are optimized\n- `errors=remount-ro` — on FS errors, auto-remount as read-only (data safety)\n\n**SDET insight:** Verify mount options in integration tests that rely on write access. A filesystem unexpectedly remounted as `ro` (read-only) after an error will silently break test artifact collection.",
+    "category": "mount"
+  },
+  "free -h": {
+    "output": "              total        used        free      shared  buff/cache   available\nMem:          7.8Gi       3.2Gi       1.1Gi       312Mi       3.5Gi       4.0Gi\nSwap:         2.0Gi       256Mi       1.7Gi",
+    "explanation": "**free -h** displays system memory (RAM) and swap usage in human-readable format.\n\n**Key fields:**\n- **total** — physical RAM installed\n- **used** — actively consumed memory\n- **free** — completely unused memory\n- **buff/cache** — memory used by kernel buffers and page cache (reclaimable)\n- **available** — estimated memory available for new processes *without swapping*\n\n**SDET insight:** If `available` is low and `Swap used` is high, tests will run significantly slower due to thrashing. Memory-hungry test suites (browser automation, JVM-based) should be monitored with `free -h` to prevent OOM kills.",
+    "category": "memory"
+  }
+}
